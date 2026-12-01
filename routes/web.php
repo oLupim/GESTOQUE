@@ -46,6 +46,8 @@ Route::get('/icone/{tamanho}.png', [IconeController::class, 'show'])->whereNumbe
         // POST (e não PUT) porque o PHP não lê arquivo enviado por PUT.
         Route::post('/produtos/{produto}/foto', [ProdutoController::class, 'foto'])->name('produtos.foto');
         Route::put('/produtos/{produto}', [ProdutoController::class, 'update'])->name('produtos.update');
+        // Só exclui produto sem histórico (cadastrado por engano); os outros são desativados.
+        Route::delete('/produtos/{produto}', [ProdutoController::class, 'destroy'])->name('produtos.destroy');
 
         Route::get('/estoque', [EstoqueController::class, 'index'])->name('estoque.index');
 

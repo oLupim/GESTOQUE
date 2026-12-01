@@ -13,6 +13,7 @@ use App\Services\InterpretarEmbalagem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -20,6 +21,8 @@ class ProdutoController extends Controller
 {
     public function index(): Response
     {
+        $comHistorico = Produto::idsComHistorico();
+
         $produtos = Produto::orderBy('nome')->get()->map(fn (Produto $p) => [
             'id' => $p->id,
             'codigo' => $p->codigo,
@@ -37,6 +40,8 @@ class ProdutoController extends Controller
             'estoque_minimo' => (float) $p->estoque_minimo,
             'situacao' => $p->situacaoEstoque(),
             'foto_url' => $p->fotoUrl(),
+            // Só produto sem nenhum histórico (cadastrado por engano) pode ser excluído.
+            'excluivel' => ! isset($comHistorico[$p->id]),
         ]);
 
         return Inertia::render('Produtos/Index', [
@@ -124,6 +129,36 @@ class ProdutoController extends Controller
         ]);
 
         return response()->json($interpretar->interpretar($dados['linhas']));
+    }
+
+    /**
+     * Exclui um produto cadastrado por engano. Só se ele NUNCA foi usado (sem movimentação, entrada, venda nem OS):
+     * apagar um produto com histórico quebraria a rastreabilidade. Esses são desativados, não excluídos.
+     */
+    public function destroy(Produto $produto): RedirectResponse
+    {
+        $bloqueado = "Não dá para excluir \"{$produto->nome}\": ele já tem histórico (estoque, entrada, venda ou OS). "
+            .'Para tirar de uso, desmarque "Produto ativo".';
+
+        if ($produto->temHistorico()) {
+            return back()->with('error', $bloqueado);
+        }
+
+        $foto = $produto->foto_path;
+
+        try {
+            $produto->delete();
+        } catch (QueryException) {
+            // Alguém usou o produto entre a conferência e a exclusão: o banco recusa (chave estrangeira).
+            return back()->with('error', $bloqueado);
+        }
+
+        // A foto só sai do disco depois que o produto saiu do banco.
+        if ($foto) {
+            Storage::disk(config('gestoque.disco_imagens'))->delete($foto);
+        }
+
+        return redirect()->route('produtos.index')->with('success', "Produto \"{$produto->nome}\" excluído.");
     }
 
     /** Coloca, troca ou remove a foto de um produto já cadastrado. */

@@ -1,4 +1,4 @@
-import { useForm } from "@inertiajs/react";
+import { router, useForm } from "@inertiajs/react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Input, Select } from "@/components/ui";
 import { FotoQuadrado } from "@/components/FotoInput";
@@ -33,6 +33,8 @@ export type ProdutoEditavel = {
   nome: string; categoria: string | null; marca: string | null; codigo: string; codigo_barras: string | null; unidade: string;
   preco_custo: number; preco_venda: number; estoque_minimo: number; saldo: number; ncm: string | null; cfop: string | null;
   ativo: boolean; foto_url: string | null;
+  /** Sem histórico (nunca entrou, vendeu nem foi para OS): pode ser excluído. */
+  excluivel?: boolean;
 };
 
 // 65.5 → "65,50" (como a pessoa digita no Brasil); zero vira campo vazio.
@@ -194,7 +196,13 @@ export default function ProdutoForm({ produto, onClose, sugestoes }: { produto?:
       setLeitura({ tipo: "aviso", texto: "Não consegui ler o texto da embalagem agora. Preencha os dados à mão." });
     }
   };
-  const juntarAoNome = (palavra: string) => setData((d) => ({ ...d, nome: `${d.nome} ${palavra}`.trim().slice(0, 120) }));
+  const [excluindo, setExcluindo] = useState(false);
+  const excluir = () => {
+    if (!produto || !confirm(`Excluir "${produto.nome}"? Isso não pode ser desfeito.`)) return;
+    setExcluindo(true);
+    router.delete(`/produtos/${produto.id}`, { preserveScroll: true, onSuccess: () => onClose(), onFinish: () => setExcluindo(false) });
+  };
+  const juntarAoNome =(palavra: string) => setData((d) => ({ ...d, nome: `${d.nome} ${palavra}`.trim().slice(0, 120) }));
 
   // Outro produto com o mesmo código de barras (o servidor também bloqueia, mas aqui avisa antes de preencher tudo).
   const duplicadoDe = (codigo: string) =>
@@ -406,11 +414,28 @@ export default function ProdutoForm({ produto, onClose, sugestoes }: { produto?:
           <span>
             Produto ativo
             <span className="block text-gray-text text-xs">Desmarque para tirar do catálogo e das vendas. O histórico continua guardado.</span>
+            {!produto.excluivel && (
+              <span className="block text-gray-text text-xs mt-1">
+                Este produto não pode ser excluído porque já tem histórico (estoque, entrada, venda ou OS).
+              </span>
+            )}
           </span>
         </label>
       )}
 
-      <div className="flex items-center justify-end gap-3 pt-3" style={{ borderTop: "1px solid #F0EDE5" }}>
+      <div className="flex flex-wrap items-center justify-end gap-3 pt-3" style={{ borderTop: "1px solid #F0EDE5" }}>
+        {/* Longe do "Salvar" e com confirmação, para não excluir sem querer no celular. */}
+        {produto?.excluivel && (
+          <button
+            type="button"
+            disabled={excluindo || processing}
+            onClick={excluir}
+            className="mr-auto text-sm font-medium px-2 py-2 -ml-2 disabled:opacity-50"
+            style={{ color: "#C9281F" }}
+          >
+            {excluindo ? "Excluindo..." : "Excluir produto"}
+          </button>
+        )}
         <Button variant="secondary" onClick={onClose}>Cancelar</Button>
         <Button variant="primary" type="submit" disabled={processing}>
           {processing ? "Salvando..." : produto ? "Salvar alterações" : "Salvar produto"}

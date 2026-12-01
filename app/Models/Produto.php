@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class Produto extends Model
@@ -53,6 +54,37 @@ class Produto extends Model
     public function movimentacoes(): HasMany
     {
         return $this->hasMany(Movimentacao::class)->latest('id');
+    }
+
+    /** Tabelas de histórico que apontam para o produto. Com qualquer registro nelas, o produto não pode ser excluído. */
+    private const TABELAS_HISTORICO = ['movimentacoes', 'entrada_itens', 'venda_itens', 'os_itens'];
+
+    /**
+     * IDs dos produtos que já têm histórico (estoque, entrada, venda ou OS), numa consulta só.
+     * Esses não podem ser excluídos (rastreabilidade); só desativados.
+     *
+     * @return array<int, true>
+     */
+    public static function idsComHistorico(): array
+    {
+        $consulta = null;
+        foreach (self::TABELAS_HISTORICO as $tabela) {
+            $parte = DB::table($tabela)->select('produto_id');
+            $consulta = $consulta ? $consulta->union($parte) : $parte;
+        }
+
+        return $consulta->pluck('produto_id')->mapWithKeys(fn ($id) => [(int) $id => true])->all();
+    }
+
+    public function temHistorico(): bool
+    {
+        foreach (self::TABELAS_HISTORICO as $tabela) {
+            if (DB::table($tabela)->where('produto_id', $this->id)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
     
     public function situacaoEstoque(): string
